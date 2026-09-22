@@ -1,0 +1,30 @@
+{
+  "name": "firecast-ai",
+  "version": "1.0.0",
+  "description": "AI-Based Detection and Classification of Industrial Fires and Persistent Thermal Sources using NASA FIRMS, OSM & Satellite Data",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node server/server.js",
+    "test": "node test/verify_classifier.js && node test/verify_firms.js"
+  },
+  "keywords": [
+    "nasa-firms",
+    "viirs",
+    "modis",
+    "thermal-anomalies",
+    "industrial-fires",
+    "gas-flaring",
+    "ai-classification",
+    "osm",
+    "geospatial"
+  ],
+  "author": "FireCast AI",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "csv-parser": "^3.0.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  }
+}
