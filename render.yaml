@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: thermosight
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FIRMS_MAP_KEY
+        sync: false
+      - key: FAST2SMS_KEY
+        sync: false
+      - key: EMERGENCY_DISPATCH_PHONE
+        sync: false
