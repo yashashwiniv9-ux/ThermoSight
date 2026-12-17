@@ -9,6 +9,21 @@ const https = require('https');
 const readline = require('readline');
 const { Readable } = require('stream');
 
+function readNumber(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') {
+      continue;
+    }
+
+    const numericValue = Number(value);
+    if (!Number.isNaN(numericValue)) {
+      return numericValue;
+    }
+  }
+
+  return NaN;
+}
+
 // Open NASA FIRMS NRT Feed URLs (Direct CSV downloads, updated hourly by NASA EOSDIS)
 const FIRMS_FEEDS = {
   south_asia: 'https://firms.modaps.eosdis.nasa.gov/data/active_fire/suomi-npp-viirs-c2/csv/SUOMI_VIIRS_C2_South_Asia_24h.csv',
@@ -97,11 +112,11 @@ async function getLiveFIRMSData(region = 'india', limit = 400) {
       const rawRows = await fetchFIRMSCsv(url, limit * 2);
       const normalized = rawRows.map((r, i) => ({
         id: `firms-live-in-${i + 1}`,
-        lat: parseFloat(r.latitude),
-        lon: parseFloat(r.longitude),
-        bright_ti4: parseFloat(r.bright_ti4 || r.brightness || 320.0),
-        bright_ti5: parseFloat(r.bright_ti5 || r.bright_t31 || 295.0),
-        frp: parseFloat(r.frp || 5.0),
+        lat: readNumber(r.latitude),
+        lon: readNumber(r.longitude),
+        bright_ti4: readNumber(r.bright_ti4, r.brightness, 320.0),
+        bright_ti5: readNumber(r.bright_ti5, r.bright_t31, 295.0),
+        frp: readNumber(r.frp, 5.0),
         daynight: r.daynight || 'D',
         acq_date: r.acq_date || new Date().toISOString().split('T')[0],
         acq_time: r.acq_time || '1200',
@@ -129,11 +144,11 @@ async function getLiveFIRMSData(region = 'india', limit = 400) {
     const rawRows = await fetchFIRMSCsv(url, limit * 2);
     let normalized = rawRows.map((r, i) => ({
       id: `firms-${region}-${i + 1}`,
-      lat: parseFloat(r.latitude),
-      lon: parseFloat(r.longitude),
-      bright_ti4: parseFloat(r.bright_ti4 || r.brightness || 320.0),
-      bright_ti5: parseFloat(r.bright_ti5 || r.bright_t31 || 295.0),
-      frp: parseFloat(r.frp || 5.0),
+      lat: readNumber(r.latitude),
+      lon: readNumber(r.longitude),
+      bright_ti4: readNumber(r.bright_ti4, r.brightness, 320.0),
+      bright_ti5: readNumber(r.bright_ti5, r.bright_t31, 295.0),
+      frp: readNumber(r.frp, 5.0),
       daynight: r.daynight || 'D',
       acq_date: r.acq_date || new Date().toISOString().split('T')[0],
       acq_time: r.acq_time || '1200',

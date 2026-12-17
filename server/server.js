@@ -18,58 +18,106 @@ const { getAllFacilities, getFacilitiesInBBox, findNearestFireStations, getAllFi
  * Free account gives ₹50 credit (~100 SMS), no credit card needed.
  */
 function sendSMS(phone, message) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const apiKey = process.env.FAST2SMS_KEY;
     if (!apiKey || apiKey === 'YOUR_FAST2SMS_KEY_HERE') {
       return resolve({ success: false, error: 'FAST2SMS_KEY not configured in .env — get free key at fast2sms.com' });
     }
 
-    // Fast2SMS needs 10-digit number (strip +91 or 91 prefix)
-    const tenDigit = phone.replace(/^\+?91/, '').replace(/\D/g, '').slice(-10);
+    const tenDigit = String(phone || '').replace(/^\+?91/, '').replace(/\D/g, '').slice(-10);
     if (tenDigit.length !== 10) {
       return resolve({ success: false, error: `Invalid phone number: ${phone}` });
     }
 
-    const params = new URLSearchParams({
-      authorization: apiKey,
-      route: 'q',
-      message: message,
-      flash: '0',
-      numbers: tenDigit
-    });
+    const trimText = String(message || '').replace(/\s+/g, ' ').trim();
+    const routes = ['q', 'v3'];
 
-    const options = {
-      hostname: 'www.fast2sms.com',
-      port: 443,
-      path: `/dev/bulkV2?${params.toString()}`,
-      method: 'GET',
-      headers: {
-        'authorization': apiKey,
-        'Cache-Control': 'no-cache'
+    const attempt = (index) => {
+      const route = routes[index];
+      if (!route) {
+        return resolve({ success: false, error: 'Fast2SMS delivery failed on all supported routes.' });
       }
+
+      const params = new URLSearchParams({
+        authorization: apiKey,
+        route,
+        message: trimText,
+        flash: '0',
+        numbers: tenDigit
+      });
+
+      const options = {
+        hostname: 'www.fast2sms.com',
+        port: 443,
+        path: `/dev/bulkV2?${params.toString()}`,
+        method: 'GET',
+        headers: {
+          authorization: apiKey,
+          'Cache-Control': 'no-cache'
+        }
+      };
+
+      const req = https.request(options, (res) => {
+        let data = '';
+        res.on('data', chunk => { data += chunk; });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(data || '{}');
+            const status = parsed.status ?? parsed.return ?? parsed.success ?? false;
+            const success = status === true || status === 'success' || status === 'SUCCESS';
+            const requestId = parsed.request_id ?? parsed.requestId ?? parsed.data?.request_id ?? null;
+            const quotaRemaining = parsed.quota_remaining ?? parsed.quotaRemaining ?? parsed.data?.quota_remaining ?? parsed.data?.quotaRemaining ?? null;
+            const messageText = parsed.message || parsed.error || parsed.response || (success ? 'SMS delivered' : JSON.stringify(parsed));
+
+            if (success) {
+              return resolve({ success: true, requestId, quotaRemaining, error: null });
+            }
+
+            if (index < routes.length - 1 && /no route|invalid route|route/i.test(String(messageText))) {
+              return attempt(index + 1);
+            }
+
+            return resolve({ success: false, requestId, quotaRemaining, error: messageText });
+          } catch (e) {
+            if (index < routes.length - 1) {
+              return attempt(index + 1);
+            }
+
+            return resolve({ success: false, error: data || 'Fast2SMS returned an unreadable response.' });
+          }
+        });
+      });
+
+      req.on('error', (err) => {
+        if (index < routes.length - 1) {
+          return attempt(index + 1);
+        }
+
+        return resolve({ success: false, error: err.message });
+      });
+
+      req.end();
     };
 
-    const req = https.request(options, (res) => {
-      let data = '';
-      res.on('data', chunk => { data += chunk; });
-      res.on('end', () => {
-        try {
-          const parsed = JSON.parse(data);
-          resolve({
-            success: parsed.return === true,
-            requestId: parsed.request_id,
-            error: parsed.return === true ? null : (parsed.message || JSON.stringify(parsed))
-          });
-        } catch (e) {
-          resolve({ success: false, error: data });
-        }
-      });
-    });
-    req.on('error', reject);
-    req.end();
+    attempt(0);
   });
 }
 
+
+function readNumber(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') {
+      continue;
+    }
+
+    const numericValue = Number(value);
+    if (!Number.isNaN(numericValue)) {
+      return numericValue;
+    }
+  }
+
+  return NaN;
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -102,6 +150,10 @@ app.get('/api/presets', (req, res) => {
 // 3. Preset Region Detail with AI Classified Hotspots
 app.get('/api/presets/:id', (req, res) => {
   const preset = getPresetRegion(req.params.id);
+  if (!preset) {
+    return res.status(404).json({ error: 'Preset not found', presetId: req.params.id });
+  }
+
   const classified = classifyHotspotBatch(preset.hotspots);
 
   // Compute summary stats
@@ -263,8 +315,8 @@ app.post('/api/analyze/incident', (req, res) => {
       return res.status(400).json({ error: 'Hotspot details required' });
     }
 
-    const lat = parseFloat(hotspot.lat || hotspot.latitude);
-    const lon = parseFloat(hotspot.lon || hotspot.longitude);
+    const lat = readNumber(hotspot.lat, hotspot.latitude, hotspot.Lat, hotspot.y);
+    const lon = readNumber(hotspot.lon, hotspot.longitude, hotspot.Lon, hotspot.x);
     const classification = classifyThermalAnomaly(hotspot);
     const frp = classification.radiometry.frp;
 
@@ -395,11 +447,27 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/index.html'));
 });
 
-// Start listening
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`=====================================================`);
-  console.log(` FireCast AI - Spaceborne Thermal Intelligence Engine `);
-  console.log(` Server active on: http://localhost:${PORT}           `);
-  console.log(` Direct IPv4 URL:  http://127.0.0.1:${PORT}           `);
-  console.log(`=====================================================`);
-});
+// Start listening with a graceful fallback when the default port is already occupied.
+function startServer(port) {
+  const server = app.listen(port, '0.0.0.0', () => {
+    console.log(`=====================================================`);
+    console.log(` FireCast AI - Spaceborne Thermal Intelligence Engine `);
+    console.log(` Server active on: http://localhost:${port}           `);
+    console.log(` Direct IPv4 URL:  http://127.0.0.1:${port}           `);
+    console.log(`=====================================================`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      const nextPort = port + 1;
+      console.warn(`Port ${port} is in use. Retrying on ${nextPort}...`);
+      startServer(nextPort);
+      return;
+    }
+
+    console.error('Server startup error:', err);
+    process.exit(1);
+  });
+}
+
+startServer(PORT);

@@ -6,6 +6,21 @@
 
 const { findNearestFacility } = require('./industrialDb');
 
+function readFirstNumericValue(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') {
+      continue;
+    }
+
+    const numericValue = Number(value);
+    if (!Number.isNaN(numericValue)) {
+      return numericValue;
+    }
+  }
+
+  return NaN;
+}
+
 // Classification Categories Enum
 const CLASSIFICATION_CLASSES = {
   ROUTINE_INDUSTRIAL_FLARE: {
@@ -89,12 +104,12 @@ function calculatePersistenceScore(lat, lon, facilityMatch, dayNight, frp) {
  * }
  */
 function classifyThermalAnomaly(hotspot) {
-  const lat = parseFloat(hotspot.lat || hotspot.latitude);
-  const lon = parseFloat(hotspot.lon || hotspot.longitude);
-  const frp = Math.max(0.1, parseFloat(hotspot.frp || hotspot.FRP || 5.0));
-  const t4 = parseFloat(hotspot.bright_ti4 || hotspot.brightness || hotspot.t4 || 325.0);
-  const t5 = parseFloat(hotspot.bright_ti5 || hotspot.bright_t31 || hotspot.t5 || 295.0);
-  const daynight = (hotspot.daynight || hotspot.day_night || 'D').toUpperCase();
+  const lat = readFirstNumericValue(hotspot?.lat, hotspot?.latitude, hotspot?.Lat, hotspot?.y);
+  const lon = readFirstNumericValue(hotspot?.lon, hotspot?.longitude, hotspot?.Lon, hotspot?.x);
+  const frp = Math.max(0.1, readFirstNumericValue(hotspot?.frp, hotspot?.FRP, hotspot?.fire_radiative_power, 5.0));
+  const t4 = readFirstNumericValue(hotspot?.bright_ti4, hotspot?.brightness, hotspot?.t4, hotspot?.bright_t31, 325.0);
+  const t5 = readFirstNumericValue(hotspot?.bright_ti5, hotspot?.bright_t31, hotspot?.t5, hotspot?.brightness_ti5, 295.0);
+  const daynight = String(hotspot?.daynight ?? hotspot?.day_night ?? 'D').toUpperCase();
 
   // Radiometric features
   const deltaT = Math.max(0, t4 - t5); // Sub-pixel emitter proxy
@@ -310,8 +325,8 @@ function classifyHotspotBatch(hotspots) {
     const result = classifyThermalAnomaly(h);
     return {
       id: h.id || `hotspot-${index + 1}`,
-      lat: parseFloat(h.lat || h.latitude),
-      lon: parseFloat(h.lon || h.longitude),
+      lat: readFirstNumericValue(h?.lat, h?.latitude, h?.Lat, h?.y),
+      lon: readFirstNumericValue(h?.lon, h?.longitude, h?.Lon, h?.x),
       acqDate: h.acq_date || h.acqDate || new Date().toISOString().split('T')[0],
       acqTime: h.acq_time || h.acqTime || '0000',
       satellite: h.satellite || 'VIIRS-NPP',
